@@ -31,9 +31,4 @@ Thumbs.db
 .opencode/.gitignore
 
 # Internal Documentation (private)
-PLAN.md
-BUILD.md
-KNOWLEDGE.md
-PLATFORM.md
-ROADMAP.md
 .agent-p/
