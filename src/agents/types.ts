@@ -4,7 +4,8 @@ import type { SearchRequest, SearchResponse } from "../search/index.js";
 import type { MemoryEntry } from "../memory/index.js";
 
 const MAX_SESSION_ID_LENGTH = 128;
-const MAX_QUERY_LENGTH = 500;
+/** A task with examples is easily longer than a few hundred characters. */
+export const MAX_QUERY_LENGTH = 20_000;
 const MAX_FILE_PATH_LENGTH = 260;
 const MAX_REASON_LENGTH = 80;
 const MAX_ANALYSIS_ITEMS = 25;
@@ -195,6 +196,12 @@ export interface ExpertQualityExecutionPolicy extends ExpertQualityCompositionPo
   readonly continueOnStageFailure?: boolean;
   readonly continueOnStageTimeout?: boolean;
   readonly circuitBreakerFailureThreshold?: number;
+  /**
+   * Time after which an open circuit allows one trial. With a value above 0
+   * the circuit is kept between runs of the same orchestrator; with 0, the
+   * default, each run starts with a closed circuit.
+   */
+  readonly circuitBreakerRecoveryMs?: number;
   readonly rateLimitMaxExecutions?: number;
   readonly rateLimitWindowMs?: number;
   readonly continueOnRateLimit?: boolean;
@@ -306,6 +313,8 @@ export interface TesterPlanningResult {
 
 export interface ReviewerAssessmentRequest {
   readonly handoff: AgentHandoffPayload;
+  /** The proposed change as a unified diff. */
+  readonly diff?: string;
 }
 
 export interface ReviewerFinding {
@@ -318,11 +327,15 @@ export interface ReviewerFinding {
 export interface ReviewerAssessmentResult {
   readonly summary: string;
   readonly findings: readonly ReviewerFinding[];
+  /** Remarks about the reviewer itself, not about the code. */
+  readonly notices?: readonly string[];
 }
 
 export interface VerifierAssessmentRequest {
   readonly handoff: AgentHandoffPayload;
   readonly trustInput?: Partial<VerifierTrustInput>;
+  /** Reasons for which the test evidence cannot support a release. */
+  readonly evidenceReasonCodes?: readonly QualityReasonCode[];
 }
 
 export interface VerifierAssessmentResult {

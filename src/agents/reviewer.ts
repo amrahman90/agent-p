@@ -1,8 +1,10 @@
+import { taskTitle } from "./task-title.js";
 import type {
   ReviewerAssessmentRequest,
   ReviewerAssessmentResult,
   ReviewerFinding,
 } from "./types.js";
+import { reviewDiff } from "./change-review.js";
 import { detectDangerousPatterns } from "./dangerous-patterns.js";
 
 const dedupe = (values: readonly string[]): string[] =>
@@ -14,15 +16,8 @@ export class ReviewerSubagent {
   ): Promise<ReviewerAssessmentResult> {
     const handoff = request.handoff;
 
-    const findings: ReviewerFinding[] = [
-      {
-        severity: "medium",
-        finding:
-          "Reviewer remains scaffold-only and does not inspect code diffs yet.",
-        recommendedFix:
-          "Run reviewer with concrete diff context after builder implementation is available.",
-      },
-    ];
+    const findings: ReviewerFinding[] =
+      request.diff === undefined ? [] : reviewDiff(request.diff);
 
     if (handoff.filePaths.length === 0) {
       findings.push({
@@ -58,8 +53,14 @@ export class ReviewerSubagent {
     }
 
     return {
-      summary: `Reviewer scaffold produced ${findings.length} findings for: ${handoff.query}`,
+      summary: `Reviewer scaffold produced ${findings.length} findings for: ${taskTitle(handoff.query)}`,
       findings,
+      // Says something about this reviewer, not about the reviewed code.
+      notices: [
+        request.diff === undefined
+          ? "Reviewer remains scaffold-only and does not inspect code diffs yet."
+          : "Reviewer checked the diff with fixed rules only. It does not judge whether the code is correct.",
+      ],
     };
   }
 }

@@ -18,6 +18,14 @@ import type {
 import { validateAgentHandoffPayload } from "./types.js";
 import { detectDangerousPatterns } from "./dangerous-patterns.js";
 import { ExecutionError } from "../errors/index.js";
+import { CircuitBreaker } from "../quality/circuit-breaker.js";
+import {
+  DEFAULT_MIN_GOAL_COMPLETION,
+  DEFAULT_MIN_TRUST_SCORE,
+  evaluateReleaseGates,
+  GOAL_GATE_REASON_CODE,
+  TRUST_GATE_REASON_CODE,
+} from "../quality/gates.js";
 
 type Clock = () => number;
 
@@ -27,8 +35,6 @@ const dedupe = (values: readonly string[]): string[] =>
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value));
 
-const DEFAULT_MIN_TRUST_SCORE = 0.75;
-const DEFAULT_MIN_GOAL_COMPLETION = 1;
 const DEFAULT_TRUST_SCORE = 1;
 const DEFAULT_GOAL_COMPLETION = 1;
 const DEFAULT_IMPORTANCE = 3;
@@ -107,8 +113,6 @@ export const QUALITY_GATE_SKIP_REASON_MAP: Readonly<
 
 const STAGE_FAILURE_REASON_CODE = "stage_execution_failed" as const;
 const STAGE_TIMEOUT_REASON_CODE = "stage_execution_timeout" as const;
-const TRUST_GATE_REASON_CODE = "trust_score_below_threshold" as const;
-const GOAL_GATE_REASON_CODE = "goal_completion_below_threshold" as const;
 const CIRCUIT_OPEN_REASON_CODE = "resilience_circuit_open" as const;
 const RATE_LIMIT_REASON_CODE = "resilience_rate_limited" as const;
 
@@ -136,6 +140,7 @@ interface ResolvedExpertQualityExecutionPolicy {
   readonly continueOnStageFailure: boolean;
   readonly continueOnStageTimeout: boolean;
   readonly circuitBreakerFailureThreshold: number;
+  readonly circuitBreakerRecoveryMs: number;
   readonly rateLimitMaxExecutions: number;
   readonly rateLimitWindowMs: number;
   readonly continueOnRateLimit: boolean;
@@ -217,6 +222,10 @@ const resolveQualityExecutionPolicy = (
       policy.circuitBreakerFailureThreshold ??
         DEFAULT_EXPERT_QUALITY_EXECUTION_POLICY.circuitBreakerFailureThreshold,
     ),
+  ),
+  circuitBreakerRecoveryMs: Math.max(
+    0,
+    Math.trunc(policy.circuitBreakerRecoveryMs ?? 0),
   ),
   rateLimitMaxExecutions: Math.max(
     0,
@@ -307,17 +316,38 @@ const dedupeDangerousPatterns = (
  * ```
  */
 export class ExpertOrchestrator {
+  private sharedBreaker: CircuitBreaker | undefined;
+
   constructor(private readonly clock: Clock = Date.now) {}
+
+  private circuitBreakerFor(
+    policy: Pick<
+      ResolvedExpertQualityExecutionPolicy,
+      "circuitBreakerFailureThreshold" | "circuitBreakerRecoveryMs"
+    >,
+  ): CircuitBreaker {
+    const create = (): CircuitBreaker =>
+      new CircuitBreaker({
+        failureThreshold: policy.circuitBreakerFailureThreshold,
+        recoveryTimeoutMs: policy.circuitBreakerRecoveryMs,
+        clock: this.clock,
+      });
+    if (policy.circuitBreakerRecoveryMs === 0) {
+      return create();
+    }
+    this.sharedBreaker ??= create();
+    return this.sharedBreaker;
+  }
 
   private generateHandoffId(
     to: AgentRole,
     request: ExpertPlanningRequest,
-    timestamp: number,
     attempt: number,
   ): string {
     const digest = createHash("sha1")
       .update(
-        `${request.sessionId}:${to}:${request.query}:${timestamp}:${attempt}`,
+        // No time in here: the same input gives the same identifier.
+        `${request.sessionId}:${to}:${request.query}:${attempt}`,
       )
       .digest("hex")
       .slice(0, 16);
@@ -337,8 +367,7 @@ export class ExpertOrchestrator {
       to,
       sessionId: request.sessionId,
       handoffId:
-        request.handoffId ??
-        this.generateHandoffId(to, request, timestamp, attempt),
+        request.handoffId ?? this.generateHandoffId(to, request, attempt),
       ...(request.parentHandoffId !== undefined
         ? { parentHandoffId: request.parentHandoffId }
         : {}),
@@ -440,7 +469,7 @@ export class ExpertOrchestrator {
     const reasonCodes = new Set<QualityReasonCode>();
     let dangerousPatterns: DangerousPatternMatch[] = [];
     let blockingSkipReason: ExpertQualitySkipReason | undefined;
-    let consecutiveStageFailures = 0;
+    const breaker = this.circuitBreakerFor(resolvedPolicy);
     const resilience = {
       retries: 0,
       failures: 0,
@@ -485,12 +514,14 @@ export class ExpertOrchestrator {
       goalCompletion: currentGoalCompletion,
       importance: resolvedPolicy.importance,
       stability: resolvedPolicy.stability,
-      trustPassed:
-        !resolvedPolicy.enforceTrustGate ||
-        currentTrustScore >= resolvedPolicy.minTrustScore,
-      goalPassed:
-        !resolvedPolicy.enforceGoalGate ||
-        currentGoalCompletion >= resolvedPolicy.minGoalCompletion,
+      ...evaluateReleaseGates({
+        trustScore: currentTrustScore,
+        goalCompletion: currentGoalCompletion,
+        minTrustScore: resolvedPolicy.minTrustScore,
+        minGoalCompletion: resolvedPolicy.minGoalCompletion,
+        enforceTrustGate: resolvedPolicy.enforceTrustGate,
+        enforceGoalGate: resolvedPolicy.enforceGoalGate,
+      }),
     });
 
     for (const handoff of handoffs) {
@@ -518,7 +549,8 @@ export class ExpertOrchestrator {
         continue;
       }
 
-      if (resilience.circuitOpen) {
+      if (breaker.isOpen()) {
+        resilience.circuitOpen = true;
         addReasonCode(CIRCUIT_OPEN_REASON_CODE);
         steps.push({
           handoff,
@@ -591,7 +623,7 @@ export class ExpertOrchestrator {
               resolvedPolicy.stageTimeoutMs,
               async () => await subagents.tester.plan({ handoff }),
             );
-            consecutiveStageFailures = 0;
+            breaker.recordSuccess();
             steps.push({
               handoff,
               status: "executed",
@@ -615,7 +647,7 @@ export class ExpertOrchestrator {
               currentTrustScore = 0;
               currentGoalCompletion = 0;
             }
-            consecutiveStageFailures = 0;
+            breaker.recordSuccess();
             steps.push({
               handoff,
               status: "executed",
@@ -659,7 +691,7 @@ export class ExpertOrchestrator {
               currentGoalCompletion = result.gateDecision === "pass" ? 1 : 0;
             }
 
-            consecutiveStageFailures = 0;
+            breaker.recordSuccess();
             steps.push({
               handoff,
               status: "executed",
@@ -693,12 +725,9 @@ export class ExpertOrchestrator {
           } else {
             resilience.failures += 1;
           }
-          consecutiveStageFailures += 1;
+          breaker.recordFailure();
 
-          if (
-            consecutiveStageFailures >=
-            resolvedPolicy.circuitBreakerFailureThreshold
-          ) {
+          if (breaker.isOpen()) {
             resilience.circuitOpen = true;
             addReasonCode(CIRCUIT_OPEN_REASON_CODE);
           }

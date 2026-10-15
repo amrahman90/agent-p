@@ -1,3 +1,6 @@
+import { taskTitle } from "./task-title.js";
+import { DEFAULT_MAX_QUERY_LENGTH } from "../search/sanitize.js";
+
 import type {
   AgentFileConfidence,
   ScoutAnalysisRequest,
@@ -183,6 +186,12 @@ const rankFileSignals = (
   }));
 };
 
+/** A task can be longer than a search: search for its first line only. */
+const toSearchText = (query: string): string =>
+  (query.trim().split(/\r?\n/u)[0] ?? "")
+    .slice(0, DEFAULT_MAX_QUERY_LENGTH)
+    .trim();
+
 export class ScoutSubagent {
   constructor(
     private readonly search: ScoutSearchService,
@@ -193,7 +202,7 @@ export class ScoutSubagent {
     const handoff = request.handoff;
     const searchResponse = await this.search.query({
       sessionId: handoff.sessionId,
-      query: handoff.query,
+      query: toSearchText(handoff.query),
       limit: 20,
     });
     const memoryCorpus = buildMemoryCorpus(
@@ -238,7 +247,7 @@ export class ScoutSubagent {
     const risks = dedupe(handoff.analysis?.risks ?? []);
     const summary =
       handoff.analysis?.summary ??
-      `Scout found ${relevantFiles.length} relevant files for query: ${handoff.query}`;
+      `Scout found ${relevantFiles.length} relevant files for query: ${taskTitle(handoff.query)}`;
 
     return {
       summary,

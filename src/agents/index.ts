@@ -1,4 +1,5 @@
 export { BuilderSubagent } from "./builder.js";
+export { reviewDiff } from "./change-review.js";
 export { detectDangerousPatterns } from "./dangerous-patterns.js";
 export {
   DEFAULT_EXPERT_QUALITY_EXECUTION_POLICY,

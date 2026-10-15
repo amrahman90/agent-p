@@ -192,4 +192,22 @@ describe("agents:scout CLI integration", () => {
     expect(result.notes).not.toContain("Memory matched 1 related entries.");
     expect(result.rankedFiles[0]?.reasons).not.toContain("memory hit");
   });
+
+  it("accepts a task that is longer than a search may be", async () => {
+    const searchSanitized = vi.fn().mockResolvedValue([]);
+    const scout = new ScoutSubagent(
+      new SearchEngine({
+        workspaceRoot: process.cwd(),
+        stage: { searchSanitized },
+      }),
+    );
+    const handoff = new ExpertOrchestrator().createScoutHandoff({
+      sessionId: "s1",
+      query: `${"long ".repeat(100)}\nsecond line`,
+    });
+
+    await scout.analyze({ handoff });
+    const sent = searchSanitized.mock.calls[0]?.[0] as { query: string };
+    expect(sent.query.length).toBeLessThan(257);
+  });
 });

@@ -1,3 +1,4 @@
+import { taskTitle } from "./task-title.js";
 import type {
   QualityReasonCode,
   VerifierAssessmentRequest,
@@ -6,8 +7,9 @@ import type {
 } from "./types.js";
 import { verifierTrustInputSchema } from "./types.js";
 import { detectDangerousPatterns } from "./dangerous-patterns.js";
+import { DEFAULT_MIN_TRUST_SCORE } from "../quality/gates.js";
 
-const DEFAULT_TRUST_THRESHOLD = 0.75;
+const DEFAULT_TRUST_THRESHOLD = DEFAULT_MIN_TRUST_SCORE;
 
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value));
@@ -79,6 +81,11 @@ export class VerifierSubagent {
       reasonCodes.push("trust_score_below_threshold");
     }
 
+    for (const reasonCode of request.evidenceReasonCodes ?? []) {
+      blockers.push(`Test evidence cannot support a release: ${reasonCode}.`);
+      reasonCodes.push(reasonCode);
+    }
+
     const dangerousPatterns = detectDangerousPatterns({
       query: handoff.query,
       ...(handoff.analysis !== undefined ? { analysis: handoff.analysis } : {}),
@@ -91,7 +98,7 @@ export class VerifierSubagent {
     }
 
     return {
-      summary: `Verifier scaffold evaluated release gate for: ${handoff.query}`,
+      summary: `Verifier scaffold evaluated release gate for: ${taskTitle(handoff.query)}`,
       trustScore,
       threshold: DEFAULT_TRUST_THRESHOLD,
       gateDecision: blockers.length === 0 ? "pass" : "fail",

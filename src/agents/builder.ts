@@ -1,3 +1,4 @@
+import { taskTitle } from "./task-title.js";
 import type { BuilderPlanningRequest, BuilderPlanningResult } from "./types.js";
 
 const dedupe = (values: readonly string[]): string[] =>
@@ -12,7 +13,7 @@ export class BuilderSubagent {
     ]).slice(0, 10);
 
     return {
-      summary: `Builder scaffold prepared implementation plan for: ${handoff.query}`,
+      summary: `Builder scaffold prepared implementation plan for: ${taskTitle(handoff.query)}`,
       plannedChanges,
       risks: [
         "Builder implementation remains scaffolded and does not modify files yet.",

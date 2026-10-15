@@ -684,7 +684,9 @@ describe("ReviewerSubagent", () => {
 
     expect(result.summary).toContain("review auth guard");
     expect(result.findings.map((entry) => entry.severity)).toContain("high");
-    expect(result.findings).toHaveLength(3);
+    // 0.1.0: the remark about the reviewer itself is a notice, not a finding.
+    expect(result.findings).toHaveLength(2);
+    expect(result.notices).toHaveLength(1);
   });
 });
 
