@@ -1,5 +1,21 @@
 export { D3WorkflowEngine } from "./engine.js";
 export { D3WorkflowExecutor } from "./executor.js";
+export type {
+  D3WorkflowChangeSession,
+  D3WorkflowExecutorOptions,
+} from "./executor.js";
+export {
+  approvalModeSchema,
+  approvalRisks,
+  FileApprovalStore,
+} from "./approval.js";
+export type {
+  ApprovalMode,
+  ApprovalRecord,
+  ApprovalStore,
+} from "./approval.js";
+export { evaluateTransition, WORKFLOW_TRANSITIONS } from "./transitions.js";
+export type { TransitionContext } from "./transitions.js";
 export { FileD3WorkflowCheckpointStore } from "./checkpoint-store.js";
 export type {
   D3WorkflowCheckpointStore,
@@ -7,8 +23,10 @@ export type {
 } from "./checkpoint-store.js";
 export type {
   D3AnalysisMode,
+  D3WorkflowChange,
   D3WorkflowCheckpoint,
   D3WorkflowCheckpointStatus,
+  D3WorkflowEvidence,
   D3WorkflowExecutionRequest,
   D3WorkflowExecutionResult,
   D3WorkflowCacheRuntimeMetadata,
@@ -27,6 +45,7 @@ export type {
   D3WorkflowRuntimeContext,
   D3WorkflowStage,
   D3WorkflowState,
+  D3WorkflowTransitionRecord,
 } from "./types.js";
 export {
   d3WorkflowCheckpointSchema,

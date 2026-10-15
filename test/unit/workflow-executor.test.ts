@@ -315,7 +315,8 @@ describe("D3WorkflowExecutor", () => {
 
     expect(result.status).toBe("failed");
     expect(result.failedPhase).toBe("review");
-    expect(result.phases).toHaveLength(9);
+    // 0.1.0: going on after a failure never enters deliver.
+    expect(result.phases).toHaveLength(8);
     expect(result.phases[6]).toMatchObject({
       phase: "review",
       status: "failed",
@@ -324,11 +325,11 @@ describe("D3WorkflowExecutor", () => {
       phase: "verify",
       status: "completed",
     });
-    expect(result.phases[8]).toMatchObject({
-      phase: "deliver",
-      status: "completed",
+    expect(result.transitions.at(-1)).toMatchObject({
+      to: "deliver",
+      outcome: "not_met",
     });
-    expect(verifierAssess).toHaveBeenCalledTimes(2);
+    expect(verifierAssess).toHaveBeenCalledTimes(1);
   });
 
   it("resumes from checkpoint after partial success without rerunning completed phases", async () => {

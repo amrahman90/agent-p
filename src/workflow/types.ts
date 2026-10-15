@@ -1,17 +1,21 @@
 import { z } from "zod";
 
 import {
+  MAX_QUERY_LENGTH,
   agentFileConfidenceSchema,
   qualityReasonCodeSchema,
   reviewerSeveritySchema,
   verifierGateDecisionSchema,
+  verifierTrustInputSchema,
   type AgentHandoffAnalysis,
   type BuilderPlanningResult,
   type ReviewerAssessmentResult,
   type ScoutAnalysisResult,
   type TesterPlanningResult,
   type VerifierAssessmentResult,
+  type VerifierTrustInput,
 } from "../agents/types.js";
+import { evidenceRunSchema, type EvidenceRun } from "../evidence/index.js";
 
 export type D3WorkflowMode = "static" | "dynamic" | "quick";
 
@@ -122,6 +126,36 @@ export interface D3WorkflowRuntimeMetadata {
   readonly reindex: D3WorkflowReindexRuntimeMetadata;
 }
 
+/** The outcome of one condition, checked before a phase starts. */
+export interface D3WorkflowTransitionRecord {
+  readonly from: D3WorkflowPhase;
+  readonly to: D3WorkflowPhase;
+  readonly condition: string;
+  /** not_evaluated: no test evidence is measured, so the verdict decides. */
+  readonly outcome: "met" | "not_met" | "not_evaluated";
+  readonly reasonCode?: string;
+  readonly detail?: string;
+}
+
+/** What the builder changed. delivered: it is in the original project. */
+export interface D3WorkflowChange {
+  readonly source: "patch" | "model";
+  readonly files: readonly string[];
+  readonly diff: string;
+  readonly diffSha256: string;
+  readonly delivered: boolean;
+}
+
+/** Where the verifier's values came from, with the measurements themselves. */
+export interface D3WorkflowEvidence {
+  /** supplied: typed in by a caller, for testing only. */
+  readonly source: "measured" | "supplied" | "none";
+  readonly supplied?: Partial<VerifierTrustInput>;
+  readonly red?: EvidenceRun;
+  readonly green?: EvidenceRun;
+  readonly verify?: EvidenceRun;
+}
+
 export type D3WorkflowCheckpointStatus = "in_progress" | "completed" | "failed";
 
 export interface D3WorkflowCheckpoint {
@@ -133,6 +167,7 @@ export interface D3WorkflowCheckpoint {
   readonly failures: readonly D3WorkflowPhaseExecutionResult[];
   readonly context: D3WorkflowRuntimeContext;
   readonly runtime: D3WorkflowRuntimeMetadata;
+  readonly evidence?: D3WorkflowEvidence;
   readonly status: D3WorkflowCheckpointStatus;
   readonly updatedAt: number;
 }
@@ -174,11 +209,20 @@ export interface D3WorkflowExecutionResult {
   readonly workflowMode: D3WorkflowMode;
   readonly effectiveWorkflowMode: Exclude<D3WorkflowMode, "dynamic">;
   readonly analysisMode: D3AnalysisMode;
-  readonly status: "completed" | "failed";
+  /**
+   * failed: a phase failed or the verdict is fail.
+   * blocked: a condition between two phases was not met.
+   * waiting_approval: all conditions are met, and a person must decide.
+   */
+  readonly status: "completed" | "failed" | "blocked" | "waiting_approval";
   readonly phases: readonly D3WorkflowPhaseExecutionResult[];
   readonly completedPhases: readonly D3WorkflowPhase[];
   readonly failures: readonly D3WorkflowPhaseExecutionResult[];
   readonly failedPhase?: D3WorkflowPhase;
+  readonly transitions: readonly D3WorkflowTransitionRecord[];
+  readonly blockedBy?: D3WorkflowTransitionRecord;
+  readonly evidence: D3WorkflowEvidence;
+  readonly change?: D3WorkflowChange;
   readonly resume: D3WorkflowResumeMetadata;
   readonly runtime: D3WorkflowRuntimeMetadata;
 }
@@ -222,7 +266,7 @@ const checkpointScoutAnalysisSchema = z.object({
 
 export const d3WorkflowPlanSchema = z.object({
   sessionId: z.string().trim().min(1).max(128),
-  query: z.string().trim().min(1).max(500),
+  query: z.string().trim().min(1).max(MAX_QUERY_LENGTH),
   workflowMode: d3WorkflowModeSchema,
   effectiveWorkflowMode: z.enum(["static", "quick"]),
   analysisMode: d3AnalysisModeSchema,
@@ -254,6 +298,7 @@ const reviewerFindingSchema = z.object({
 const reviewerAssessmentResultSchema = z.object({
   summary: z.string().trim().min(1).max(300),
   findings: z.array(reviewerFindingSchema),
+  notices: z.array(z.string().min(1).max(400)).optional(),
 });
 
 const verifierAssessmentResultSchema = z.object({
@@ -299,6 +344,14 @@ export const d3WorkflowRuntimeMetadataSchema = z.object({
   reindex: d3WorkflowReindexRuntimeMetadataSchema,
 });
 
+export const d3WorkflowEvidenceSchema = z.object({
+  source: z.enum(["measured", "supplied", "none"]),
+  supplied: verifierTrustInputSchema.partial().optional(),
+  red: evidenceRunSchema.optional(),
+  green: evidenceRunSchema.optional(),
+  verify: evidenceRunSchema.optional(),
+});
+
 export const d3WorkflowPhaseExecutionResultSchema = z.object({
   order: z.number().int().positive(),
   stage: d3WorkflowStageSchema,
@@ -338,6 +391,7 @@ export const d3WorkflowCheckpointSchema = z
     failures: z.array(d3WorkflowPhaseExecutionResultSchema),
     context: d3WorkflowRuntimeContextSchema,
     runtime: d3WorkflowRuntimeMetadataSchema,
+    evidence: d3WorkflowEvidenceSchema.optional(),
     status: z.enum(["in_progress", "completed", "failed"]),
     updatedAt: z.number().int().nonnegative(),
   })
