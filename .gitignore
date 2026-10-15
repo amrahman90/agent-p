@@ -31,4 +31,10 @@ Thumbs.db
 .opencode/.gitignore
 
 # Internal Documentation (private)
-.agent-p/
+.agent-p/*
+!.agent-p/config.yaml
+
+# Local databases
+*.db
+*.db-shm
+*.db-wal
