@@ -9,7 +9,7 @@ import {
 } from "./types.js";
 import {
   HookAuditLogger,
-  getDefaultHookAuditSink,
+  resolveHookAuditSink,
   hookAuditConfigSchema,
   type HookAuditSink,
   type HookAuditConfig,
@@ -46,7 +46,7 @@ export class SessionStartHook {
     const platform = hookPlatformSchema.parse(runtime.platform ?? "neutral");
     const auditConfig = hookAuditConfigSchema.parse(runtime.audit ?? {});
     const auditLogger = new HookAuditLogger(
-      runtime.auditSink ?? getDefaultHookAuditSink(),
+      runtime.auditSink ?? resolveHookAuditSink(auditConfig),
     );
 
     const withAudit = (

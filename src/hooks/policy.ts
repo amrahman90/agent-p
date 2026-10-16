@@ -13,6 +13,11 @@ import {
   type StopHookContext,
   type StopHookPayload,
 } from "./types.js";
+import {
+  commandPatternSetSchema,
+  findDangerousCommand,
+  type CommandPatternSet,
+} from "./command-patterns.js";
 
 const MAX_PATTERN_COUNT = 20;
 const MAX_PATTERN_LENGTH = 120;
@@ -25,6 +30,13 @@ type ToolCategory =
   | "memory"
   | "database"
   | "unknown";
+
+/** File tools are left out: a file may well contain the text of a command. */
+const COMMAND_CATEGORIES: ReadonlySet<ToolCategory> = new Set([
+  "shell",
+  "database",
+  "unknown",
+]);
 
 export const hookPolicyProfileSchema = z.enum([
   "strict",
@@ -73,6 +85,7 @@ interface HookPolicyProfileDefaults {
   readonly preToolUseDefaultDecision: "allow" | "deny" | "escalate";
   readonly postToolUseDefaultDecision: "allow" | "block";
   readonly stopDefaultDecision: "allow" | "block";
+  readonly commandPatterns: CommandPatternSet;
 }
 
 const policyProfileDefaults: Record<
@@ -82,6 +95,7 @@ const policyProfileDefaults: Record<
   strict: {
     strictMode: true,
     escalationThreshold: 0.5,
+    commandPatterns: "paranoid",
     riskyTools: ["bash", "write", "webfetch", "task"],
     sensitivePatterns: ["api_key", "token", "password", "secret"],
     preToolUseDefaultDecision: "escalate",
@@ -91,6 +105,7 @@ const policyProfileDefaults: Record<
   balanced: {
     strictMode: false,
     escalationThreshold: 0.7,
+    commandPatterns: "standard",
     riskyTools: ["bash", "write", "webfetch"],
     sensitivePatterns: ["api_key", "token", "password", "secret"],
     preToolUseDefaultDecision: "allow",
@@ -100,6 +115,7 @@ const policyProfileDefaults: Record<
   permissive: {
     strictMode: false,
     escalationThreshold: 1,
+    commandPatterns: "minimal",
     riskyTools: [],
     sensitivePatterns: ["api_key", "token", "password", "secret"],
     preToolUseDefaultDecision: "allow",
@@ -118,6 +134,7 @@ export const hookPolicyConfigSchema = z
     preToolUseDefaultDecision: preToolUsePermissionDecisionSchema.optional(),
     postToolUseDefaultDecision: postToolUseDecisionSchema.optional(),
     stopDefaultDecision: stopHookDecisionSchema.optional(),
+    commandPatterns: commandPatternSetSchema.optional(),
     categoryOverrides: z
       .record(z.string().trim().min(1), hookPolicyScopeOverrideSchema)
       .default({}),
@@ -141,6 +158,7 @@ export const hookPolicyConfigSchema = z
         input.postToolUseDefaultDecision ?? defaults.postToolUseDefaultDecision,
       stopDefaultDecision:
         input.stopDefaultDecision ?? defaults.stopDefaultDecision,
+      commandPatterns: input.commandPatterns ?? defaults.commandPatterns,
       categoryOverrides: input.categoryOverrides,
       toolOverrides: input.toolOverrides,
     };
@@ -279,6 +297,7 @@ export class HookPolicyEngine {
       preToolUseDefaultDecision: this.config.preToolUseDefaultDecision,
       postToolUseDefaultDecision: this.config.postToolUseDefaultDecision,
       stopDefaultDecision: this.config.stopDefaultDecision,
+      commandPatterns: this.config.commandPatterns,
     };
     const category = this.resolveToolCategory(toolName);
     const categoryOverride =
@@ -324,6 +343,25 @@ export class HookPolicyEngine {
         reasonCode: "no_action",
         contextAdditions: `Dry-run: would block due to pattern '${blockedPattern}'.`,
       };
+    }
+
+    const dangerousGroup = COMMAND_CATEGORIES.has(
+      this.resolveToolCategory(payload.toolName),
+    )
+      ? findDangerousCommand(payload.toolInput, this.config.commandPatterns)
+      : undefined;
+    if (dangerousGroup !== undefined) {
+      return context.mode === "enforce"
+        ? {
+            decision: "deny",
+            reason: `Dangerous command: ${dangerousGroup}`,
+            reasonCode: "policy_block",
+          }
+        : {
+            decision: "allow",
+            reasonCode: "no_action",
+            contextAdditions: `Dry-run: would block a dangerous command (${dangerousGroup}).`,
+          };
     }
 
     const sensitivePattern = findPatternMatch(
@@ -426,6 +464,16 @@ export class HookPolicyEngine {
   ): PolicyDecision<"allow" | "block"> {
     if (payload.stopHookActive) {
       return { decision: "allow" };
+    }
+
+    if (context.workflowReleased === false) {
+      return {
+        decision: "block",
+        reason: "The last workflow of this session was not released",
+        reasonCode: "policy_block",
+        contextAdditions:
+          "Correct the project, run the workflow again, or say plainly that the work is not verified.",
+      };
     }
 
     if (context.completionSignal !== undefined) {

@@ -9,7 +9,7 @@ import {
 } from "./types.js";
 import {
   HookAuditLogger,
-  getDefaultHookAuditSink,
+  resolveHookAuditSink,
   hookAuditConfigSchema,
   type HookAuditSink,
   type HookAuditConfig,
@@ -45,12 +45,13 @@ export class StopHook {
       enabled: context.enabled,
       timestamp: context.timestamp ?? Math.trunc(this.now()),
       completionSignal: context.completionSignal,
+      workflowReleased: context.workflowReleased,
     });
     const platform = hookPlatformSchema.parse(runtime.platform ?? "neutral");
     const policy = new HookPolicyEngine(runtime.policy ?? {});
     const auditConfig = hookAuditConfigSchema.parse(runtime.audit ?? {});
     const auditLogger = new HookAuditLogger(
-      runtime.auditSink ?? getDefaultHookAuditSink(),
+      runtime.auditSink ?? resolveHookAuditSink(auditConfig),
     );
 
     const withAudit = (result: StopHookResult): StopHookResult => {

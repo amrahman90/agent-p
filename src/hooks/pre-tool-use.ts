@@ -9,7 +9,7 @@ import {
 } from "./types.js";
 import {
   HookAuditLogger,
-  getDefaultHookAuditSink,
+  resolveHookAuditSink,
   hookAuditConfigSchema,
   type HookAuditSink,
   type HookAuditConfig,
@@ -51,7 +51,7 @@ export class PreToolUseHook {
     const policy = new HookPolicyEngine(runtime.policy ?? {});
     const auditConfig = hookAuditConfigSchema.parse(runtime.audit ?? {});
     const auditLogger = new HookAuditLogger(
-      runtime.auditSink ?? getDefaultHookAuditSink(),
+      runtime.auditSink ?? resolveHookAuditSink(auditConfig),
     );
 
     const withAudit = (result: PreToolUseHookResult): PreToolUseHookResult => {

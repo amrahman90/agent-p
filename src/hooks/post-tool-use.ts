@@ -9,11 +9,12 @@ import {
 } from "./types.js";
 import {
   HookAuditLogger,
-  getDefaultHookAuditSink,
+  resolveHookAuditSink,
   hookAuditConfigSchema,
   type HookAuditSink,
   type HookAuditConfig,
 } from "./audit.js";
+import { redactSecrets } from "./redact.js";
 import { HookPolicyEngine, type HookPolicyConfig } from "./policy.js";
 
 export interface PostToolUseHookOptions {
@@ -64,8 +65,18 @@ export class PostToolUseHook {
     const policy = new HookPolicyEngine(runtime.policy ?? {});
     const auditConfig = hookAuditConfigSchema.parse(runtime.audit ?? {});
     const auditLogger = new HookAuditLogger(
-      runtime.auditSink ?? getDefaultHookAuditSink(),
+      runtime.auditSink ?? resolveHookAuditSink(auditConfig),
     );
+
+    const response = redactSecrets(validatedPayload.toolResponse);
+    const cleanPayload: PostToolUseHookPayload = {
+      ...validatedPayload,
+      toolInput: redactSecrets(validatedPayload.toolInput)
+        .value as PostToolUseHookPayload["toolInput"],
+      ...(validatedPayload.toolResponse !== undefined
+        ? { toolResponse: response.value }
+        : {}),
+    };
 
     const withAudit = (
       result: PostToolUseHookResult,
@@ -90,15 +101,12 @@ export class PostToolUseHook {
       });
 
       runtime.telemetryRecorder?.recordPostToolUse({
-        payload: validatedPayload,
+        payload: cleanPayload,
         result,
         latencyMs,
         platform,
       });
-      runtime.selfLearningRecorder?.recordFromPostToolUse(
-        validatedPayload,
-        result,
-      );
+      runtime.selfLearningRecorder?.recordFromPostToolUse(cleanPayload, result);
 
       return result;
     };
@@ -139,6 +147,12 @@ export class PostToolUseHook {
           : {}),
         ...(decision.contextAdditions !== undefined
           ? { contextAdditions: decision.contextAdditions }
+          : {}),
+        ...(decision.decision === "allow" && response.count > 0
+          ? {
+              sanitizedResponse: response.value,
+              redactionCount: response.count,
+            }
           : {}),
         ...(validatedPayload.toolUseId !== undefined
           ? { toolUseId: validatedPayload.toolUseId }

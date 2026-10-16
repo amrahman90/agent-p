@@ -33,13 +33,16 @@ describe("CLI phase7 hooks commands", () => {
       {
         "audit": {
           "enabled": true,
+          "filePath": ".agent-p/hooks/audit.jsonl",
           "maxPreviewChars": 2000,
           "redactSensitive": true,
+          "sink": "memory",
         },
         "enabled": true,
         "notification": true,
         "policy": {
           "categoryOverrides": {},
+          "commandPatterns": "standard",
           "escalationThreshold": 0.7,
           "postToolUseDefaultDecision": "allow",
           "preToolUseDefaultDecision": "allow",
@@ -284,6 +287,7 @@ describe("CLI phase7 hooks commands", () => {
           preToolUseDefaultDecision: "allow",
           postToolUseDefaultDecision: "allow",
           stopDefaultDecision: "allow",
+          commandPatterns: "standard",
           categoryOverrides: {},
           toolOverrides: {},
         },
@@ -291,6 +295,8 @@ describe("CLI phase7 hooks commands", () => {
           enabled: true,
           redactSensitive: true,
           maxPreviewChars: 2000,
+          sink: "memory",
+          filePath: ".agent-p/hooks/audit.jsonl",
         },
         platform: "neutral",
       },

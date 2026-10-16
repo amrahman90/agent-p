@@ -157,6 +157,9 @@ export const toOpenCodePostToolUseOutput = (
   ...(result.contextAdditions !== undefined
     ? { additionalContext: result.contextAdditions }
     : {}),
+  ...(result.sanitizedResponse !== undefined
+    ? { output: result.sanitizedResponse }
+    : {}),
 });
 
 export const toOpenCodeStopOutput = (

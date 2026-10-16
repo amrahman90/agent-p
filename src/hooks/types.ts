@@ -140,6 +140,9 @@ export const postToolUseHookResultSchema = z.object({
   timestamp: z.number().int().nonnegative(),
   toolName: toolNameSchema,
   decision: postToolUseDecisionSchema.optional(),
+  /** The tool's response without secrets; present only if one was found. */
+  sanitizedResponse: z.unknown().optional(),
+  redactionCount: z.number().int().positive().optional(),
   reason: z.string().min(1).max(MAX_REASON_LENGTH).optional(),
   reasonCode: hookReasonCodeSchema.optional(),
   contextAdditions: z.string().trim().min(1).max(MAX_CONTEXT_LENGTH).optional(),
@@ -161,6 +164,8 @@ export const stopHookContextSchema = z.object({
   enabled: z.boolean().default(true),
   timestamp: z.number().int().nonnegative(),
   completionSignal: z.string().trim().min(1).max(MAX_PATTERN_LENGTH).optional(),
+  /** Whether the session's last workflow delivered; absent without one. */
+  workflowReleased: z.boolean().optional(),
 });
 
 export const stopHookResultSchema = z.object({

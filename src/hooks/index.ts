@@ -10,7 +10,11 @@ export {
   getDefaultHookAuditSink,
   hookAuditConfigSchema,
   hookAuditEventSchema,
+  readHookAuditEvents,
+  resolveHookAuditSink,
 } from "./audit.js";
+export { findDangerousCommand } from "./command-patterns.js";
+export { redactSecrets } from "./redact.js";
 export { HookPolicyEngine, hookPolicyConfigSchema } from "./policy.js";
 export {
   hookPlatformSchema,

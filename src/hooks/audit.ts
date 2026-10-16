@@ -1,4 +1,5 @@
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 import { z } from "zod";
 
@@ -7,8 +8,11 @@ import {
   type HookName,
   type HookReasonCode,
 } from "./types.js";
+import { redactSecrets } from "./redact.js";
+import { resolvePathWithinRoot } from "../path-security.js";
 
 const MAX_REDACTED_PREVIEW = 2000;
+const DEFAULT_AUDIT_FILE = ".agent-p/hooks/audit.jsonl";
 
 const jsonValueSchema: z.ZodType<unknown> = z.lazy(() =>
   z.union([
@@ -25,6 +29,10 @@ export const hookAuditConfigSchema = z.object({
   enabled: z.boolean().default(true),
   redactSensitive: z.boolean().default(true),
   maxPreviewChars: z.number().int().positive().default(MAX_REDACTED_PREVIEW),
+  /** memory: lost when the command ends. file: one JSON line per event. */
+  sink: z.enum(["memory", "file"]).default("memory"),
+  /** Inside the project folder. */
+  filePath: z.string().trim().min(1).max(260).default(DEFAULT_AUDIT_FILE),
 });
 
 export type HookAuditConfig = z.output<typeof hookAuditConfigSchema>;
@@ -81,33 +89,10 @@ export class JsonlHookAuditSink implements HookAuditSink {
   }
 
   write(event: HookAuditEvent): void {
+    mkdirSync(dirname(this.filePath), { recursive: true });
     appendFileSync(this.filePath, `${JSON.stringify(event)}\n`, "utf8");
   }
 }
-
-const SENSITIVE_KEY_PATTERN =
-  /(token|secret|password|api[_-]?key|authorization|cookie)/i;
-
-const redactUnknown = (value: unknown): unknown => {
-  if (Array.isArray(value)) {
-    return value.map((entry) => redactUnknown(entry));
-  }
-
-  if (typeof value === "object" && value !== null) {
-    const redacted: Record<string, unknown> = {};
-    for (const [key, nested] of Object.entries(
-      value as Record<string, unknown>,
-    )) {
-      redacted[key] = SENSITIVE_KEY_PATTERN.test(key)
-        ? "[REDACTED]"
-        : redactUnknown(nested);
-    }
-
-    return redacted;
-  }
-
-  return value;
-};
 
 const stringifyPreview = (value: unknown, maxChars: number): string => {
   const safeValue = jsonValueSchema.safeParse(value);
@@ -149,10 +134,10 @@ export class HookAuditLogger {
     }
 
     const payload = input.config.redactSensitive
-      ? redactUnknown(input.payload)
+      ? redactSecrets(input.payload).value
       : input.payload;
     const context = input.config.redactSensitive
-      ? redactUnknown(input.context)
+      ? redactSecrets(input.context).value
       : input.context;
 
     const event = hookAuditEventSchema.parse({
@@ -179,3 +164,27 @@ const defaultHookAuditSink = new InMemoryHookAuditSink();
 
 export const getDefaultHookAuditSink = (): InMemoryHookAuditSink =>
   defaultHookAuditSink;
+
+const auditFile = (config: HookAuditConfig): string =>
+  resolvePathWithinRoot(process.cwd(), config.filePath);
+
+export const resolveHookAuditSink = (config: HookAuditConfig): HookAuditSink =>
+  config.sink === "file"
+    ? new JsonlHookAuditSink(auditFile(config))
+    : defaultHookAuditSink;
+
+/** Reads the events back from where the settings say they are written. */
+export const readHookAuditEvents = (
+  config: HookAuditConfig,
+): readonly HookAuditEvent[] => {
+  if (config.sink === "memory") {
+    return defaultHookAuditSink.snapshot();
+  }
+  const path = auditFile(config);
+  return existsSync(path)
+    ? readFileSync(path, "utf8")
+        .split("\n")
+        .filter((line) => line.length > 0)
+        .map((line) => hookAuditEventSchema.parse(JSON.parse(line)))
+    : [];
+};
