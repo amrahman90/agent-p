@@ -1,4 +1,5 @@
-import { resolve, sep } from "node:path";
+import { realpathSync } from "node:fs";
+import { basename, dirname, join, resolve, sep } from "node:path";
 
 const SAFE_IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
 
@@ -75,4 +76,30 @@ export const resolvePathWithinRoot = (
   }
 
   return resolvedCandidate;
+};
+
+/** Follows links in the part of a path that exists. */
+const realPathOf = (path: string): string => {
+  try {
+    return realpathSync(path);
+  } catch (error: unknown) {
+    const parent = dirname(path);
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT" || parent === path) {
+      throw error;
+    }
+    return join(realPathOf(parent), basename(path));
+  }
+};
+
+/** Like resolvePathWithinRoot, but a link cannot lead outside either. */
+export const resolveRealPathWithinRoot = (
+  rootPath: string,
+  ...relativeSegments: readonly string[]
+): string => {
+  const resolved = resolvePathWithinRoot(rootPath, ...relativeSegments);
+  const real = realPathOf(resolved);
+  if (!isWithinRoot(realPathOf(resolve(rootPath)), real)) {
+    throw new Error("resolved path escapes configured root through a link");
+  }
+  return real;
 };

@@ -5,6 +5,11 @@ export {
   telemetrySearchRunEventSchema,
   telemetrySessionSummarySchema,
 } from "./types.js";
+export {
+  CONTEXT_SIZE_THRESHOLDS,
+  describeContextSize,
+  getContextSizeLevel,
+} from "./context-size.js";
 export { CostTrackingMiddleware } from "./cost-middleware.js";
 export { SessionMetricsTracker } from "./session-metrics.js";
 export type {

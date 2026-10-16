@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -279,5 +279,36 @@ describe("RipgrepSearchStage", () => {
     await expect(stage.search({ query: "needle" })).rejects.toThrow(
       "failed to parse ripgrep output",
     );
+  });
+
+  it("searches without ripgrep when it is not installed", async () => {
+    const root = mkdtempSync(join(tmpdir(), "agent-p-no-rg-"));
+    mkdirSync(join(root, "lib"));
+    mkdirSync(join(root, "node_modules"));
+    writeFileSync(join(root, "lib", "a.js"), "one\nconst Needle = 1;\n");
+    writeFileSync(join(root, "node_modules", "b.js"), "needle\n");
+    writeFileSync(join(root, ".hidden"), "needle\n");
+    writeFileSync(join(root, "c.bin"), "needle\0");
+    const stage = new RipgrepSearchStage({
+      workspaceRoot: root,
+      rgBinary: "no-such-program-9c1f",
+    });
+
+    expect(await stage.search({ query: "needle" })).toEqual([
+      {
+        filePath: "./lib/a.js",
+        line: 2,
+        column: 7,
+        preview: "const Needle = 1;",
+        score: 0,
+      },
+    ]);
+    expect(
+      await stage.search({ query: "needle", caseSensitive: true }),
+    ).toEqual([]);
+    await expect(
+      stage.search({ query: "need.*", mode: "regex" }),
+    ).rejects.toThrow("failed to execute ripgrep");
+    rmSync(root, { recursive: true, force: true });
   });
 });

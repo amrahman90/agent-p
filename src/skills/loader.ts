@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 
 import { ValidationError } from "../errors/index.js";
@@ -72,6 +73,10 @@ export class SkillManifestValidationError extends ValidationError {
   }
 }
 
+const PACKAGED_MANIFEST_PATH = fileURLToPath(
+  new URL("./skills.json", import.meta.url),
+);
+
 export function resolveSkillManifestPath(
   options: LoadSkillManifestOptions = {},
 ): string {
@@ -89,7 +94,11 @@ export function resolveSkillManifestPath(
       return distPath;
     }
 
-    return sourcePath;
+    // A project of its own has no manifest: use the one that comes with
+    // agent-p, next to this file.
+    return existsSync(PACKAGED_MANIFEST_PATH)
+      ? PACKAGED_MANIFEST_PATH
+      : sourcePath;
   }
 
   if (isAbsolute(manifestPath)) {

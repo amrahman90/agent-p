@@ -4,6 +4,7 @@ import {
   type SpawnOptionsWithoutStdio,
 } from "node:child_process";
 
+import { scanFiles } from "./builtin-scan.js";
 import { sanitizeSearchRequest } from "./sanitize.js";
 import type {
   SanitizedSearchRequest,
@@ -141,6 +142,16 @@ export const buildRipgrepArgs = (
   return args;
 };
 
+let warned = false;
+const warnOnce = (binary: string): void => {
+  if (!warned) {
+    warned = true;
+    process.emitWarning(
+      `${binary} was not found; using the slower built-in search`,
+    );
+  }
+};
+
 export class RipgrepSearchStage {
   private readonly rgBinary: string;
   private readonly spawnProcess: SpawnProcess;
@@ -198,7 +209,16 @@ export class RipgrepSearchStage {
         stderr += chunk.toString();
       });
 
-      processHandle.on("error", (error) => {
+      processHandle.on("error", (error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT" && sanitized.mode === "literal") {
+          warnOnce(this.rgBinary);
+          try {
+            resolve(scanFiles(sanitized));
+          } catch (scanError) {
+            reject(scanError as Error);
+          }
+          return;
+        }
         reject(new Error(`failed to execute ripgrep: ${error.message}`));
       });
 
