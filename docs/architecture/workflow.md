@@ -41,9 +41,11 @@ The workflow remains the canonical sequence:
 - `D3WorkflowCheckpoint`: persisted runtime state (next phase index, artifacts, context, failures).
 - `D3WorkflowRuntimeMetadata`: cache/reindex runtime state persisted in checkpoints and surfaced in execution results.
 
-## Planned interfaces
+## Transitions
 
-- `WorkflowTransition`: explicit source/target + condition metadata.
+- `src/workflow/transitions.ts` holds one table of steps and conditions. The executor asks it before every phase, and each result lists the outcomes (`transitions`, `blockedBy`).
+- With `approval.mode`, a person decides before `deliver` (`src/workflow/approval.ts`).
+- Test evidence is measured by `src/evidence/` when checks are configured.
 
 ## Integration boundaries
 

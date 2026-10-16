@@ -2,6 +2,59 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.1.0] - unreleased, private
+
+Version 0.0.1 stays frozen as the audited version.
+
+### Added
+
+- Measured test evidence (`src/evidence/`). The workflow runs the checks listed under `evidence` in the configuration, without a shell, with a time and an output limit. It computes the test-pass rate, completeness, evidence quality, coverage and reproducibility from the results.
+- Reasons that stop a release: `no_tests`, `required_check_failed`, `evidence_timeout`, `evidence_command_unavailable`, `evidence_output_truncated`, `evidence_not_reproducible` and `evidence_stale`.
+- One table of allowed steps between phases, each with a condition (`src/workflow/transitions.ts`). Every result lists the conditions that were checked.
+- Workflow status `blocked` with exit code 2, for a condition between two phases that was not met. A failed phase or verdict keeps status `failed` and exit code 1.
+- Option `--no-evidence`, needed to supply trust values by hand. Such results are marked `source: "supplied"`.
+
+- A builder that changes code (`src/workspace/`, `src/editor/`). It works on a copy with a prepared change (`--change`) or one model call (`--edit`), and delivers all files or none.
+- The reviewer receives the diff and checks it with fixed rules.
+- Isolation of the checks: Node.js permissions or a Docker container without network (`evidence.isolation`).
+- Approval by a person before delivery (`approval.mode`, `agents:approve`, `agents:reject`, status `waiting_approval`, exit code 3).
+- A built-in text search for computers without ripgrep. Without it, `agents:scout` and `agents:workflow` failed there. Regular expressions still need ripgrep.
+- `hooks.audit.sink: file` writes audit events to an append-only file.
+- `memory.warm.enabled` and `memory.cold.enabled` connect the second and third memory layer. Both are off by default.
+- Documented command patterns are checked before tool use (`hooks.policy.commandPatterns`).
+- Secrets are removed from tool output before it is stored or passed on.
+- The stop hook blocks if the last workflow of the session was not delivered.
+- A circuit breaker with a half-open state (`circuitBreakerRecoveryMs`, off by default).
+- A warning at 13k, 33k, 70k and 100k estimated tokens.
+- `resolveRealPathWithinRoot`, which does not follow a link out of the project.
+
+### Changed
+
+- Handoff identifiers no longer depend on the time.
+- agent-p starts in a project that has no skill manifest of its own.
+- A task may have up to 20,000 characters. Before, the workflow failed with more than 256.
+- A failed verdict ends the workflow with status `failed` and exit code 1, and the verdict is kept beside the error.
+- The highest severity among the reviewer's findings now reaches the verifier. A high or critical finding blocks the step from review to verify.
+- The trust gate (0.75) and the goal gate (1.0) are checked before `deliver`, by the same code as in `agents:quality`.
+- `--continue-on-failure` still collects later results, but never enters `deliver`.
+- A saved result is not reused when the project files, the checks or the supplied values are different.
+- The reviewer's remark that it is a scaffold is now a notice and no longer a medium finding.
+- `agents:workflow --execute` output uses `contractVersion: "1.2.0"`.
+
+### Withdrawn from the documents
+
+- Host integration for agent, command and skill files, and agent-started and agent-finished hooks: planned, never implemented.
+- The recovery strategies fallback, degrade and escalate: never implemented.
+- The five-part trust formula of the reference project: replaced by the formula that the code uses.
+
+### Tests changed, with the reason
+
+- `cli-hooks.test.ts` (two tests) and `cli.test.ts` (session start): the settings now contain `sink`, `filePath` and `commandPatterns`.
+
+- `agents-contracts.test.ts`, "returns scaffolded review findings": two findings and one notice instead of three findings.
+- `workflow-executor.test.ts`, "continues execution after failures": `deliver` is no longer entered.
+- `cli.test.ts`, two workflow tests: contract version 1.2.0.
+
 ## [Unreleased]
 
 ### Added

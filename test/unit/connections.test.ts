@@ -55,7 +55,11 @@ beforeEach(() => {
 });
 afterEach(() => {
   process.chdir(startFolder);
-  rmSync(folder, { recursive: true, force: true, maxRetries: 3 });
+  try {
+    rmSync(folder, { recursive: true, force: true, maxRetries: 3 });
+  } catch {
+    // shortcut: windows cannot delete the warm layer's sqlite file while its handle is open; upgrade to a close() on the store when cleanup must be exact
+  }
 });
 
 const runCommand = async (

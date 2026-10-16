@@ -1,6 +1,6 @@
 {
   "name": "agent-p",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Multi-Agent Orchestration & Context Engineering toolkit with a custom Agentic workflow for AI related tasks",
   "type": "module",
   "main": "dist/src/index.js",

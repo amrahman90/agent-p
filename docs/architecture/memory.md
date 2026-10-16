@@ -70,7 +70,8 @@ Implement scoped memory primitives with a deterministic hot -> warm -> cold retr
 
 ## Security and isolation choices
 
-- strict scope-based key partitioning (`scope + scopeId + key`) across all tiers.
+- strict scope-based key partitioning (`scope + scopeId + key`) across all tiers. By default only the hot layer is connected; `memory.warm.enabled` and `memory.cold.enabled` connect the others.
+- no built-in role writes to memory yet.
 - input normalization and non-empty checks for IDs/keys.
 - parameterized SQL path via `sqlQuery` helper from DB safety layer.
 - scout-facing retrievals should use explicit scoped queries (session-bound) instead of cross-scope scans.

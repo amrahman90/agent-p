@@ -55,7 +55,9 @@ Agent-p abstracts tool names so skills work on both platforms. The abstraction l
 
 ### Dual-Platform Files
 
-Due to packaging considerations, agent-p duplicates files rather than using symlinks:
+> **Planned, not implemented (corrected in 0.1.0).** These files do not exist yet, and nothing installs them.
+
+Due to packaging considerations, agent-p will duplicate files rather than use symlinks:
 
 ```
 agent-p/
@@ -95,18 +97,20 @@ agent-p/
 
 ## Hook Support
 
-### Claude Code Hooks (Full Support)
+### Claude Code Hooks (Planned)
+
+> **Corrected in 0.1.0.** agent-p translates hook input and output (`src/hooks/translators/claude.ts`), but it is not registered in a host.
 
 Claude Code provides rich hook system:
 
 | Hook | Description | Supported |
 |------|-------------|-----------|
-| `pre-tool-use` | Before tool execution | ✅ Yes |
-| `post-tool-use` | After tool execution | ✅ Yes |
-| `stop-quality-gate` | On quality gate failure | ✅ Yes |
-| `notification` | System notifications | ✅ Yes |
-| `agent-started` | When sub-agent starts | ✅ Yes |
-| `agent-finished` | When sub-agent completes | ✅ Yes |
+| `pre-tool-use` | Before tool execution | Translator only |
+| `post-tool-use` | After tool execution | Translator only |
+| `stop-quality-gate` | On quality gate failure | Translator only |
+| `notification` | System notifications | Translator only |
+| `agent-started` | When sub-agent starts | ❌ Planned |
+| `agent-finished` | When sub-agent completes | ❌ Planned |
 
 ### OpenCode Hooks (Limited)
 

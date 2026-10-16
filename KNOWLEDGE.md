@@ -111,8 +111,8 @@ class TreeSitterSearch {
   - `handoffId`: deterministic role-prefixed identifier (`h-{role}-{digest}`)
   - `parentHandoffId`: optional lineage link for downstream stages
   - `attempt`: bounded retry counter (default `1`)
-- Deterministic ID generation strategy uses SHA1 over stable fields:
-  - `{sessionId}:{to}:{query}:{timestamp}:{attempt}`
+- Deterministic ID generation strategy uses SHA1 over stable fields (the time was removed in 0.1.0):
+  - `{sessionId}:{to}:{query}:{attempt}`
 - Verifier trust input typing uses partial input to satisfy strict optional semantics (`exactOptionalPropertyTypes`):
   - `VerifierAssessmentRequest.trustInput?: Partial<VerifierTrustInput>`
   - runtime defaults still come from `verifierTrustInputSchema`
@@ -2131,22 +2131,26 @@ hooks:
 ## E2.2 Trust Score Formula
 
 ```typescript
+// Corrected in 0.1.0. The formula of the reference project that stood here
+// was never implemented. This is the one in src/agents/verifier.ts.
 interface TrustComponents {
-  statisticalRigor: number; // 30%
-  evidenceQuality: number; // 25%
-  metricVerification: number; // 20%
-  completeness: number; // 15%
-  methodology: number; // 10%
+  testPassRate: number; // 35%
+  completeness: number; // 20%
+  evidenceQuality: number; // 20%
+  coverage: number; // 15%
+  reproducibility: number; // 10%
+  reviewPenalty: number; // low 0.05, medium 0.20, high 0.45, critical 0.75
 }
 
 function calculateTrust(c: TrustComponents): number {
-  return (
-    c.statisticalRigor * 0.3 +
-    c.evidenceQuality * 0.25 +
-    c.metricVerification * 0.2 +
-    c.completeness * 0.15 +
-    c.methodology * 0.1
-  );
+  const score =
+    c.testPassRate * 0.35 +
+    c.completeness * 0.2 +
+    c.evidenceQuality * 0.2 +
+    c.coverage * 0.15 +
+    c.reproducibility * 0.1 -
+    c.reviewPenalty;
+  return Math.min(1, Math.max(0, score));
 }
 ```
 
@@ -2172,6 +2176,9 @@ function calculateTrust(c: TrustComponents): number {
 
 ## E2.5 Dangerous Pattern Detection (overstory)
 
+> Since 0.1.0 the patterns are in `src/hooks/command-patterns.ts` and are checked before tool use.
+> `hooks.policy.commandPatterns` selects the set: `off`, `minimal`, `standard` or `paranoid`.
+
 ```typescript
 const DANGEROUS_PATTERNS = [
   /rm\s+-rf\s+\//,
@@ -2189,6 +2196,9 @@ function preToolUse(tool: string, input: unknown): boolean {
 ```
 
 ## E2.6 Circuit Breaker
+
+> Since 0.1.0: `src/quality/circuit-breaker.ts`, with a half-open state that allows one trial.
+> Off by default; set `circuitBreakerRecoveryMs` to keep the circuit between runs.
 
 ```typescript
 interface CircuitBreakerConfig {
@@ -2294,6 +2304,9 @@ async function withRetry<T>(
 
 ## E2.8 Error Recovery
 
+> **Withdrawn in 0.1.0.** Only `retry` and the continue-on-failure settings exist.
+> `fallback`, `degrade` and `escalate` below are a design idea and are not implemented.
+
 ```typescript
 type RecoveryStrategy = "fallback" | "retry" | "degrade" | "escalate";
 
@@ -2388,6 +2401,8 @@ function getTokenLevel(
   return "safe";
 }
 
+// The four sizes are used for a warning since 0.1.0
+// (src/telemetry/context-size.ts). The recovery strategies are not implemented.
 const TOKEN_RECOVERY_STRATEGIES: Record<string, () => Promise<void>> = {
   caution: async () => {
     /* Trigger lightweight cleanup: session state pruning */
@@ -3450,6 +3465,7 @@ const startupHealthCheck = async (): Promise<StartupReport> => {
 
 | Project             | Purpose                 |
 | ------------------- | ----------------------- |
+| qmd-main            | TypeScript CLI patterns |
 | knowledgebase       | Memory infrastructure   |
 | python-expert-agent | Legacy Python version   |
 
@@ -3648,6 +3664,170 @@ const skills = activator.activate("Create a FastAPI endpoint");
 | Hot tier  | lru-cache v11.2.6 | Fastest for in-memory LRU (not replaced)          |
 | Warm tier | SQLite + FTS5     | Full-text search built-in, single source of truth |
 | Cold tier | JSONL files       | Simple, portable, no native dependencies          |
+
+---
+
+# Part L: REFERENCE PROJECTS
+
+> Documents source projects and their status in agent-p (61 codebases analyzed)
+
+## L1: Source Projects Overview
+
+| Source                 | Category | Key Features                                         | Status         |
+| ---------------------- | -------- | ---------------------------------------------------- | -------------- |
+| `knowledgebase`        | Memory   | SQLite + FTS5, 4 scopes, BM25E, 9 temperature levels | ✅ Ported      |
+| `rank_bm25-master`     | Search   | BM25 ranking, Jaccard similarity                     | ✅ Ported (TS) |
+| `My-Jogyo-main`        | Quality  | Trust Score, Two-Gate System, Adversarial reviewer   | ✅ Ported      |
+| `claude-vibe-main`     | Safety   | Dangerous patterns, Hooks system, Context presets    | ✅ Ported      |
+| `agno-main`            | Team     | TeamMode, Workflow engine, sync/async API            | ✅ Referenced  |
+| `openai-agents-python` | Agents   | Handoffs, Guardrails, RunState (2,414 lines)         | ✅ Referenced  |
+| `aura-frog`            | Workflow | 9-Phase TDD, Agent teams                             | ✅ Referenced  |
+| `fuska`                | Workflow | Expert panel (3-reviewer), Multi-mode workflows      | ✅ Referenced  |
+| `agent-brain`          | Search   | RRF fusion, 5 search modes                           | ✅ Referenced  |
+| `beeai-framework`      | Memory   | Memory hierarchy, Emitter pattern                    | ❌ Not needed  |
+| `claude-skills-main`   | Skills   | YAML frontmatter, Progressive disclosure             | ✅ Ported      |
+
+## L2: Ported Components
+
+| Component          | Source               | File                    | Lines    | Status |
+| ------------------ | -------------------- | ----------------------- | -------- | ------ |
+| SQLite + FTS5      | knowledgebase        | `src/memory/store.ts`   | 250      | ✅     |
+| Memory Manager     | knowledgebase        | `src/memory/`           | 400      | ✅     |
+| 4 Memory Scopes    | knowledgebase        | `src/memory/scopes/`    | -        | ✅     |
+| 3-Tier Storage     | knowledgebase        | `src/memory/tiered/`    | -        | ✅     |
+| BM25 Ranking       | rank_bm25-master     | `src/search/bm25.ts`    | 257      | ✅     |
+| Jaccard Routing    | rank_bm25-master     | `src/search/jaccard.ts` | -        | ✅     |
+| Trust Score        | My-Jogyo-main        | `src/gates/trust.ts`    | 369      | ✅     |
+| Two-Gate System    | My-Jogyo-main        | `src/gates/`            | -        | ✅     |
+| Dangerous Patterns | claude-vibe-main     | `src/gates/safety.ts`   | -        | ✅     |
+| Hooks System       | claude-vibe-main     | `src/hooks/`            | 8 events | ✅     |
+| TeamMode           | agno-main            | `src/agents/`           | -        | ✅     |
+| Handoff Protocol   | openai-agents-python | `src/agents/`           | -        | ✅     |
+| YAML Skills        | claude-skills-main   | `src/skills/`           | -        | ✅     |
+
+## L3: Category Analysis (6 Categories)
+
+### Category 1: Agent Frameworks (5 codebases)
+
+| Codebase             | Key Feature                                | File Reference                           |
+| -------------------- | ------------------------------------------ | ---------------------------------------- |
+| agno-main            | TeamMode (collaborate/coordinate/route)    | `libs/agno/agno/team/team.py:1-1751`     |
+| agno-main            | Workflow engine with CEL conditions        | `libs/agno/agno/workflow/workflow.py`    |
+| openai-agents-python | HandoffInputData protocol                  | `src/agents/handoffs/__init__.py:93-159` |
+| openai-agents-python | Three-layer guardrails                     | `src/agents/guardrail.py:1-150`          |
+| openai-agents-python | RunState serialization                     | `src/agents/run_state.py:1-2414`         |
+| beeai-framework      | Memory hierarchy (Sliding/Summarize/Token) | `python/beeai_framework/memory/`         |
+
+### Category 2: Claude Code Plugins (6 codebases)
+
+| Codebase           | Key Feature                                | File Reference                  |
+| ------------------ | ------------------------------------------ | ------------------------------- |
+| claude-vibe-main   | PreToolUse safety guard                    | `hooks/pre-tool-use-safety.js`  |
+| claude-vibe-main   | SessionStart AGENTS.md re-injection        | `hooks/session-start.js`        |
+| claude-vibe-main   | Express commands (`/r`, `/t`, `/f`)        | `commands/express/`             |
+| claude-vibe-main   | Context presets (9 presets, 20-45K tokens) | `presets/*.json`                |
+| bmad-plugin-main   | 26 guided workflows (BMAD Method)          | `plugins/bmad/skills/workflow/` |
+| claude-skills-main | Progressive disclosure (Tier 1/2/3)        | `skills/*/SKILL.md`             |
+
+### Category 3: Memory Systems (6 codebases)
+
+| Codebase      | Key Feature                            | File Reference                        |
+| ------------- | -------------------------------------- | ------------------------------------- |
+| knowledgebase | SQLite + FTS5, zero deps               | `core/memory/storage/sqlite_store.py` |
+| knowledgebase | 4 scopes (Session/User/Shared/Private) | `core/memory/manager.py`              |
+| knowledgebase | BM25E with query expansion             | `core/memory/tiered/search.py`        |
+| knowledgebase | 9 temperature levels                   | `core/memory/tiered/manager.py`       |
+| agent-memory  | HNSW vector search (usearch)           | `crates/memory-vector/src/hnsw.rs`    |
+| agent-brain   | RRF (Reciprocal Rank Fusion)           | `services/query_service.py`           |
+
+### Category 4: Safety & Quality (6 codebases)
+
+| Codebase  | Key Feature           | File Reference                            |
+| --------- | --------------------- | ----------------------------------------- |
+| My-Jogyo  | Two-Gate verification | `src/lib/quality-gates.ts:369`            |
+| My-Jogyo  | Trust Score formula   | `Trust = (Rigor×0.30)+(Quality×0.25)+...` |
+| My-Jogyo  | Adversarial reviewer  | `AGENTS.md`                               |
+| overstory | Tool-call guards      | `src/agents/guard-rules.ts`               |
+| han-main  | 20+ lifecycle hooks   | `blueprints/hook-system.md`               |
+
+### Category 5: Workflows (9 codebases)
+
+| Codebase  | Key Feature                       | File Reference         |
+| --------- | --------------------------------- | ---------------------- |
+| aura-frog | 9-Phase TDD workflow              | `aura-frog/workflows/` |
+| aura-frog | Agent teams with messaging        | `aura-frog/agents/`    |
+| fuska     | Expert panel checker (3-reviewer) | `agents/checker/`      |
+| fuska     | Multi-mode workflows              | `workflows/`           |
+| qmd       | Hybrid search pipeline            | `src/search.ts`        |
+
+## L4: Feature Comparison Matrix
+
+| Feature       | agent-p        | Best in 61             | Gap    |
+| ------------- | -------------- | ---------------------- | ------ |
+| Multi-Agent   | 5 subagents    | agno: 1,751-line       | Medium |
+| Memory        | SQLite + FTS5  | knowledgebase          | Low    |
+| Retrieval     | BM25 + Jaccard | agent-brain: RRF       | Medium |
+| Safety        | Basic patterns | overstory: 77          | Low    |
+| Quality Gates | Trust score    | My-Jogyo               | Low    |
+| Hooks         | 6 hooks        | han: 20+               | Medium |
+| Skills        | 5/40 trial set | claude-scientific: 148 | High   |
+| Workflows     | 3 workflows    | aura-frog: 9-phase     | Medium |
+
+## L5: Key Adoptions Summary
+
+### Must-Have (Critical) - ✅ Completed
+
+1. **SQLite + FTS5** from knowledgebase
+2. **Trust Score** from My-Jogyo
+3. **Safety Patterns** from claude-vibe/overstory
+4. **BM25 + Jaccard** from rank_bm25-master
+5. **YAML Skills** from claude-skills
+
+### Should-Have (High Priority) - ✅ Documented
+
+6. **TeamMode** from agno
+7. **RRF Fusion** from agent-brain
+8. **Two-Gate System** from My-Jogyo
+9. **Hook System** from han-main
+
+### Could-Have (Future Enhancements)
+
+| Component                      | Source              | Priority |
+| ------------------------------ | ------------------- | -------- |
+| Checkpoint/Resume              | openai-agents       | Medium   |
+| Guardrails (input/output/tool) | openai-agents       | Medium   |
+| 9-Phase TDD Workflow           | aura-frog           | Low      |
+| Express Commands               | claude-vibe         | Low      |
+| Context Presets                | claude-vibe         | Low      |
+| Model Routing                  | aura-frog           | Low      |
+| **Cost Tracking**              | pydantic-deepagents | Low      |
+| **Emitter Pattern**            | beeai-framework     | Low      |
+
+### Cost Tracking (Future)
+
+- **Source**: pydantic-deepagents
+- **File**: `pydantic_deep/middleware/cost.ts`
+- **Purpose**: Per-run cost tracking middleware
+- **Implementation**: Track token usage per agent, per session
+
+### Emitter Pattern (Future)
+
+- **Source**: beeai-framework
+- **File**: `python/beeai_framework/emitter/`
+- **Purpose**: Event-driven architecture for agent communication
+- **Implementation**: Publish/subscribe events for agent state changes
+
+## L6: Implementation Priority (Per Phase)
+
+| Phase   | Component          | Source Project       | Key Files                                              |
+| ------- | ------------------ | -------------------- | ------------------------------------------------------ |
+| Phase 1 | Project Foundation | -                    | package.json, tsconfig.json                            |
+| Phase 2 | Memory             | knowledgebase        | `storage/sqlite_store.py`, `manager.py`, `tiered/*.py` |
+| Phase 3 | Search             | rank_bm25-master     | `rank_bm25.py` → TypeScript                            |
+| Phase 4 | Skills             | claude-skills        | YAML frontmatter, progressive disclosure               |
+| Phase 5 | Agents             | openai-agents-python | `src/agents/handoffs/__init__.py`                      |
+| Phase 6 | Quality Gates      | My-Jogyo-main        | `src/lib/quality-gates.ts`                             |
+| Phase 7 | Hooks              | claude-vibe-main     | `hooks/lib/core/constants.js`                          |
 
 ---
 

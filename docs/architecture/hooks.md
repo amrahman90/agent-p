@@ -65,6 +65,9 @@ File: `src/hooks/policy.ts`
 Behavior highlights:
 
 - `pre_tool_use`: blocked patterns still deny in enforce mode; strict profile/mode can escalate risky/sensitive calls.
+- `pre_tool_use`: dangerous commands are denied in shell, database and unknown tools (`src/hooks/command-patterns.ts`). Strict checks five groups, balanced three, permissive one.
+- `post_tool_use`: secrets are removed from the response. The clean text is in `sanitizedResponse`, and only clean text is stored.
+- `stop`: blocked if the last workflow of the session was not delivered.
 - `post_tool_use`: block patterns and strict profile/mode sensitive output checks map to deterministic `block` decisions.
 - `stop`: completion-signal checks and configurable default stop behavior are handled centrally.
 - `notification`: strict profile/mode sensitive notifications can be skipped with policy reason code.
@@ -87,7 +90,7 @@ File: `src/hooks/audit.ts`
 - Added sensitive-field redaction for keys matching token/secret/password/api-key/auth/cookie families.
 - Added sinks:
   - `InMemoryHookAuditSink` (default rolling buffer)
-  - `JsonlHookAuditSink` (append-only JSONL)
+  - `JsonlHookAuditSink` (append-only JSONL), selected with `hooks.audit.sink: file` and `hooks.audit.filePath`
 
 CLI support:
 

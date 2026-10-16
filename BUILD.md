@@ -237,7 +237,7 @@
 | Implement Rate Limiting                                   | ✅ DONE |
 | Implement Circuit Breaker                                 | ✅ DONE |
 | Implement Retry Limits                                    | ✅ DONE |
-| Implement Error Recovery                                  | ✅ DONE |
+| Implement Error Recovery (retry only; rest withdrawn)     | ✅ DONE |
 
 ### Phase 6 Verification Baseline (2026-03-06)
 

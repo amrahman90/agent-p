@@ -86,8 +86,9 @@ pnpm exec vitest run test/unit/path-security.test.ts
 pnpm exec vitest run test/unit/agents-expert-circuit-breaker.test.ts
 ```
 
-- `test/unit/path-security.test.ts` - 17 tests covering path traversal, command injection, and symlink attack prevention
-- `test/unit/agents-expert-circuit-breaker.test.ts` - 6 tests covering circuit breaker states (closed, half-open, open), failure threshold, and recovery behavior
+- `test/unit/path-security.test.ts` - 17 tests covering identifiers and path traversal
+- `test/unit/agents-expert-circuit-breaker.test.ts` - 6 tests covering threshold, skipping and reset per run
+- `test/unit/connections.test.ts` - links out of the project, command text in identifiers, the half-open state and recovery, and other connections added in 0.1.0
 
 ## Phase 10 focused observability checks
 

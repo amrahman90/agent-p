@@ -312,6 +312,18 @@ pnpm build:assets   # Copies runtime JSON assets to dist
 pnpm docs:check     # Verifies required architecture docs exist
 ```
 
+---
+
+## Reference Projects
+
+| Source           | Key Feature            | Docs                  |
+| ---------------- | ---------------------- | --------------------- |
+| knowledgebase    | SQLite + FTS5, memory  | → KNOWLEDGE.md Part L |
+| rank_bm25-master | BM25, Jaccard          | → KNOWLEDGE.md Part L |
+| My-Jogyo-main    | Trust Score, Two-Gate  | → KNOWLEDGE.md Part L |
+| claude-vibe-main | Hooks, safety patterns | → KNOWLEDGE.md Part L |
+| aura-frog        | 9-Phase TDD            | → KNOWLEDGE.md Part L |
+| fuska            | 3-reviewer panel       | → KNOWLEDGE.md Part L |
 
 ---
 

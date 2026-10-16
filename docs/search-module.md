@@ -6,7 +6,7 @@ Canonical architecture status is maintained in `docs/architecture/search.md`.
 
 Current implementation covers:
 
-- Stage 1: Ripgrep adapter (`src/search/ripgrep.ts`)
+- Stage 1: Ripgrep adapter (`src/search/ripgrep.ts`). If `rg` is not installed, a slower built-in search is used for plain text (`src/search/builtin-scan.ts`), with a warning.
 - Search input sanitization (`src/search/sanitize.ts`)
 - Path traversal prevention for search roots
 
