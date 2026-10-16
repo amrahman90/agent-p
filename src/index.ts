@@ -160,9 +160,21 @@ export {
   telemetrySessionSummarySchema,
 } from "./telemetry/index.js";
 export {
+  EvidenceCollector,
+  evidenceCheckConfigSchema,
+  evidenceRunSchema,
+} from "./evidence/index.js";
+export type {
+  CheckRecord,
+  EvidenceCheckConfig,
+  EvidenceProvider,
+  EvidenceRun,
+} from "./evidence/index.js";
+export {
   D3WorkflowEngine,
   D3WorkflowExecutor,
   FileD3WorkflowCheckpointStore,
+  WORKFLOW_TRANSITIONS,
 } from "./workflow/index.js";
 export type {
   AgentFileConfidence,
@@ -207,6 +219,7 @@ export type {
   D3AnalysisMode,
   D3WorkflowCheckpoint,
   D3WorkflowCheckpointStatus,
+  D3WorkflowEvidence,
   D3WorkflowExecutionRequest,
   D3WorkflowExecutionResult,
   D3WorkflowComplexityInput,
@@ -221,6 +234,7 @@ export type {
   D3WorkflowRuntimeContext,
   D3WorkflowStage,
   D3WorkflowState,
+  D3WorkflowTransitionRecord,
   D3WorkflowCheckpointStore,
   FileD3WorkflowCheckpointStoreOptions,
 } from "./workflow/index.js";

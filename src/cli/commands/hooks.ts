@@ -11,6 +11,7 @@ import {
   SessionStartHook,
   StopHook,
   getDefaultHookAuditSink,
+  readHookAuditEvents,
 } from "../../hooks/index.js";
 import {
   toClaudeNotificationOutput,
@@ -26,6 +27,10 @@ import {
 } from "../../hooks/index.js";
 import { SessionMetricsTracker } from "../../telemetry/index.js";
 import {
+  FileD3WorkflowCheckpointStore,
+  type D3WorkflowCheckpointStore,
+} from "../../workflow/index.js";
+import {
   parseJsonObject,
   parseJsonUnknown,
   parseHookPlatform,
@@ -37,6 +42,7 @@ export interface HooksConfigOptions {
 }
 
 export interface HooksAuditLogOptions {
+  config?: string;
   limit?: number;
   clear?: boolean;
 }
@@ -102,7 +108,8 @@ export const createHookCommands = (options: {
 
     program
       .command("hooks:audit-log")
-      .description("Print in-memory hook audit events")
+      .description("Print hook audit events")
+      .option("-c, --config <path>", "Custom config path")
       .option(
         "-l, --limit <count>",
         "Max events to print",
@@ -110,8 +117,11 @@ export const createHookCommands = (options: {
       )
       .option("--clear", "Clear in-memory audit log after printing")
       .action((cmdOptions: HooksAuditLogOptions) => {
-        const sink = getDefaultHookAuditSink();
-        const events = sink.snapshot();
+        const { audit } = loadConfig(cmdOptions.config).hooks;
+        if (cmdOptions.clear && audit.sink === "file") {
+          throw new Error("The audit file is append-only and is not cleared");
+        }
+        const events = readHookAuditEvents(audit);
         const limitedEvents =
           cmdOptions.limit !== undefined
             ? events.slice(-cmdOptions.limit)
@@ -119,7 +129,7 @@ export const createHookCommands = (options: {
         stdout.write(`${JSON.stringify(limitedEvents, null, 2)}\n`);
 
         if (cmdOptions.clear) {
-          sink.clear();
+          getDefaultHookAuditSink().clear();
         }
       });
 
@@ -331,6 +341,12 @@ export const createHookCommands = (options: {
           TOKENS.StopHook as Token<StopHook>,
           new StopHook(),
         );
+        const checkpoint = container
+          .resolveOr(
+            TOKENS.D3WorkflowCheckpointStore as Token<D3WorkflowCheckpointStore>,
+            new FileD3WorkflowCheckpointStore(),
+          )
+          .load(sessionId);
         const result = hook.execute(
           {
             sessionId,
@@ -341,6 +357,9 @@ export const createHookCommands = (options: {
           },
           {
             enabled: config.hooks.enabled && config.hooks.stop,
+            ...(checkpoint !== undefined
+              ? { workflowReleased: checkpoint.status === "completed" }
+              : {}),
             ...(cmdOptions.completionSignal !== undefined
               ? { completionSignal: cmdOptions.completionSignal }
               : {}),

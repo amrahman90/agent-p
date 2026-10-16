@@ -1,6 +1,9 @@
 import type { SkillEffectivenessStore } from "../evals/index.js";
 import type { ProgressReportPipeline } from "../evals/index.js";
-import type { SessionMetricsTracker } from "../telemetry/index.js";
+import {
+  describeContextSize,
+  type SessionMetricsTracker,
+} from "../telemetry/index.js";
 
 export const asRate = (numerator: number, denominator: number): number => {
   if (denominator <= 0) {
@@ -58,7 +61,10 @@ export const createCliHelpers = (options: {
   skillEffectiveness?: SkillEffectivenessStore;
   telemetryTracker?: SessionMetricsTracker;
   progressReports?: ProgressReportPipeline;
+  warn?: (line: string) => void;
 }): CliHelpers => {
+  const warn =
+    options.warn ?? ((line: string) => process.stderr.write(`${line}\n`));
   const skillEffectiveness = options.skillEffectiveness;
   const telemetryTracker = options.telemetryTracker;
   const progressReports = options.progressReports;
@@ -78,6 +84,14 @@ export const createCliHelpers = (options: {
   };
 
   const recordAgentExecution = (input: AgentExecutionInput): void => {
+    // What this step adds to the context of the program that called it.
+    const contextWarning = describeContextSize(
+      (input.tokensIn ?? 0) + (input.tokensOut ?? 0),
+    );
+    if (contextWarning !== undefined) {
+      warn(contextWarning);
+    }
+
     telemetryTracker?.recordAgentRun({
       sessionId: input.sessionId,
       agentId: input.agentId,

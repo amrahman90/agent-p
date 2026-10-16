@@ -1,3 +1,5 @@
+import { join } from "node:path";
+
 import { Command } from "commander";
 
 import {
@@ -14,11 +16,16 @@ import type { ExpertQualityExecutionPolicy } from "../../agents/index.js";
 import type { Container, Token } from "../../core/container.js";
 import { TOKENS } from "../../core/container.js";
 import { loadConfig } from "../../config/load-config.js";
+import { ModelEditor, PatchEditor } from "../../editor/index.js";
+import { EvidenceCollector } from "../../evidence/index.js";
+import { Workspace } from "../../workspace/index.js";
 import {
   D3WorkflowEngine,
   D3WorkflowExecutor,
+  FileApprovalStore,
   FileD3WorkflowCheckpointStore,
   type D3AnalysisMode,
+  type D3WorkflowExecutionResult,
   type D3WorkflowCheckpointStore,
   type D3WorkflowMode,
 } from "../../workflow/index.js";
@@ -26,6 +33,7 @@ import {
   estimateTokens,
   buildVerifierTrustInput,
   createCliHelpers,
+  type VerifierTrustInputOptions,
 } from "../helpers.js";
 import {
   parsePositiveInteger,
@@ -93,7 +101,7 @@ export interface AgentsQualityOptions {
   reproducibility?: number;
 }
 
-export interface AgentsWorkflowOptions {
+export interface AgentsWorkflowOptions extends VerifierTrustInputOptions {
   session?: string;
   domains?: string[];
   files?: string[];
@@ -102,6 +110,9 @@ export interface AgentsWorkflowOptions {
   cache?: boolean;
   reindex?: boolean;
   continueOnFailure?: boolean;
+  evidence?: boolean;
+  change?: string;
+  edit?: boolean;
   workflow?: D3WorkflowMode;
   mode?: D3AnalysisMode;
   fileCount?: number;
@@ -119,6 +130,11 @@ export interface AgentsVerifierOptions {
   coverage?: number;
   reproducibility?: number;
 }
+
+/** 2: blocked by a condition between two phases. 3: a person must decide. */
+export const WORKFLOW_EXIT_CODES: Readonly<
+  Record<D3WorkflowExecutionResult["status"], number>
+> = Object.freeze({ completed: 0, failed: 1, blocked: 2, waiting_approval: 3 });
 
 export interface AgentCommands {
   register: (program: Command) => void;
@@ -736,6 +752,18 @@ export const createAgentCommands = (options: {
         false,
       )
       .option(
+        "--change <file>",
+        "Apply a prepared change (JSON) on a copy, test it, deliver it if all conditions are met",
+      )
+      .option(
+        "--edit",
+        "Ask the configured model for a change and treat it like --change",
+      )
+      .option(
+        "--no-evidence",
+        "Do not run the configured checks (needed to supply trust values by hand)",
+      )
+      .option(
         "--workflow <mode>",
         "Workflow mode (static|dynamic|quick)",
         parseWorkflowMode,
@@ -750,6 +778,35 @@ export const createAgentCommands = (options: {
         "--pattern-count <count>",
         "Complexity hint: number of detected patterns",
         parseNonNegativeInteger,
+      )
+      .option(
+        "--test-pass-rate <value>",
+        "Trust input: test pass rate (0..1)",
+        parseProbability,
+      )
+      .option(
+        "--review-severity <severity>",
+        "Trust input: review severity (low|medium|high|critical)",
+      )
+      .option(
+        "--completeness <value>",
+        "Trust input: evidence completeness (0..1)",
+        parseProbability,
+      )
+      .option(
+        "--evidence-quality <value>",
+        "Trust input: evidence quality (0..1)",
+        parseProbability,
+      )
+      .option(
+        "--coverage <value>",
+        "Trust input: coverage (0..1)",
+        parseProbability,
+      )
+      .option(
+        "--reproducibility <value>",
+        "Trust input: reproducibility (0..1)",
+        parseProbability,
       )
       .action(
         async (
@@ -767,7 +824,69 @@ export const createAgentCommands = (options: {
             }),
           );
 
-          const createExecutor = (): D3WorkflowExecutor => {
+          const measures =
+            cmdOptions.evidence !== false && config.evidence.checks.length > 0;
+          if (cmdOptions.change !== undefined || cmdOptions.edit === true) {
+            if (cmdOptions.change !== undefined && cmdOptions.edit === true) {
+              throw new Error("Use either --change or --edit");
+            }
+            if (cmdOptions.execute !== true && cmdOptions.resume !== true) {
+              throw new Error("--change and --edit need --execute");
+            }
+            if (!measures) {
+              throw new Error(
+                "A change needs measured evidence: configure evidence.checks",
+              );
+            }
+          }
+          const approvals = new FileApprovalStore();
+          const createWorkspace = (): Workspace | undefined => {
+            const limits = {
+              root: process.cwd(),
+              maxFiles: config.builder.max_files,
+              maxChangeBytes: config.builder.max_change_bytes,
+              treeExcludes: config.evidence.exclude,
+            };
+            if (cmdOptions.change === undefined && cmdOptions.edit !== true) {
+              // After an approval, repeat the change that was approved.
+              const waiting =
+                cmdOptions.resume === true
+                  ? approvals.load(sessionId)
+                  : undefined;
+              const proposal = waiting?.proposal;
+              return waiting === undefined ||
+                proposal === undefined ||
+                waiting.usedAt !== undefined
+                ? undefined
+                : new Workspace({
+                    ...limits,
+                    editor: {
+                      kind: waiting.source ?? "patch",
+                      propose: async () => proposal,
+                    },
+                  });
+            }
+            const model = config.builder.model;
+            if (cmdOptions.edit === true && model === undefined) {
+              throw new Error(
+                "--edit needs builder.model in the configuration",
+              );
+            }
+            return new Workspace({
+              ...limits,
+              editor:
+                cmdOptions.change !== undefined
+                  ? new PatchEditor(cmdOptions.change)
+                  : new ModelEditor(
+                      model as NonNullable<typeof model>,
+                      join(process.cwd(), ".agent-p", "model-calls"),
+                    ),
+            });
+          };
+
+          const createExecutor = (
+            workspace: Workspace | undefined,
+          ): D3WorkflowExecutor => {
             const checkpointStore = container.resolveOr(
               TOKENS.D3WorkflowCheckpointStore as Token<D3WorkflowCheckpointStore>,
               new FileD3WorkflowCheckpointStore(),
@@ -796,23 +915,49 @@ export const createAgentCommands = (options: {
               },
               Date.now,
               checkpointStore,
+              {
+                approval: { mode: config.approval.mode, store: approvals },
+                requireFailingTest: config.evidence.require_failing_test,
+                ...(workspace !== undefined ? { change: workspace } : {}),
+                ...(measures
+                  ? {
+                      evidence: new EvidenceCollector({
+                        root: workspace?.root ?? process.cwd(),
+                        checks: config.evidence.checks,
+                        timeoutMs: config.evidence.timeout_ms,
+                        maxOutputBytes: config.evidence.max_output_bytes,
+                        treeExcludes: config.evidence.exclude,
+                        isolation: config.evidence.isolation,
+                        ...(config.evidence.coverage_file !== undefined
+                          ? { coverageFile: config.evidence.coverage_file }
+                          : {}),
+                      }),
+                    }
+                  : {}),
+              },
             );
           };
 
           if (cmdOptions.resume) {
-            const executor = createExecutor();
-            const execution = await executor.execute({
-              resumeSessionId: sessionId,
-              ...(cmdOptions.cache !== undefined
-                ? { useCache: cmdOptions.cache }
-                : {}),
-              ...(cmdOptions.reindex !== undefined
-                ? { reindex: cmdOptions.reindex }
-                : {}),
-              ...(cmdOptions.continueOnFailure !== undefined
-                ? { continueOnFailure: cmdOptions.continueOnFailure }
-                : {}),
-            });
+            const workspace = createWorkspace();
+            const execution = await createExecutor(workspace)
+              .execute({
+                resumeSessionId: sessionId,
+                ...(cmdOptions.cache !== undefined
+                  ? { useCache: cmdOptions.cache }
+                  : {}),
+                ...(cmdOptions.reindex !== undefined
+                  ? { reindex: cmdOptions.reindex }
+                  : {}),
+                ...(cmdOptions.continueOnFailure !== undefined
+                  ? { continueOnFailure: cmdOptions.continueOnFailure }
+                  : {}),
+                verifierTrustInput: buildVerifierTrustInput(cmdOptions),
+              })
+              .finally(() => workspace?.dispose());
+            if (execution.status !== "completed") {
+              process.exitCode = WORKFLOW_EXIT_CODES[execution.status];
+            }
 
             helpers.recordAgentExecution({
               sessionId,
@@ -827,7 +972,7 @@ export const createAgentCommands = (options: {
             stdout.write(
               `${JSON.stringify(
                 {
-                  contractVersion: "1.1.0",
+                  contractVersion: "1.2.0",
                   execution,
                   resume: execution.resume,
                 },
@@ -875,25 +1020,31 @@ export const createAgentCommands = (options: {
           });
 
           if (cmdOptions.execute) {
-            const executor = createExecutor();
-            const execution = await executor.execute({
-              plan,
-              ...(cmdOptions.files !== undefined
-                ? { filePaths: cmdOptions.files }
-                : {}),
-              ...(cmdOptions.domains !== undefined
-                ? { domains: cmdOptions.domains }
-                : {}),
-              ...(cmdOptions.cache !== undefined
-                ? { useCache: cmdOptions.cache }
-                : {}),
-              ...(cmdOptions.reindex !== undefined
-                ? { reindex: cmdOptions.reindex }
-                : {}),
-              ...(cmdOptions.continueOnFailure !== undefined
-                ? { continueOnFailure: cmdOptions.continueOnFailure }
-                : {}),
-            });
+            const workspace = createWorkspace();
+            const execution = await createExecutor(workspace)
+              .execute({
+                plan,
+                ...(cmdOptions.files !== undefined
+                  ? { filePaths: cmdOptions.files }
+                  : {}),
+                ...(cmdOptions.domains !== undefined
+                  ? { domains: cmdOptions.domains }
+                  : {}),
+                ...(cmdOptions.cache !== undefined
+                  ? { useCache: cmdOptions.cache }
+                  : {}),
+                ...(cmdOptions.reindex !== undefined
+                  ? { reindex: cmdOptions.reindex }
+                  : {}),
+                ...(cmdOptions.continueOnFailure !== undefined
+                  ? { continueOnFailure: cmdOptions.continueOnFailure }
+                  : {}),
+                verifierTrustInput: buildVerifierTrustInput(cmdOptions),
+              })
+              .finally(() => workspace?.dispose());
+            if (execution.status !== "completed") {
+              process.exitCode = WORKFLOW_EXIT_CODES[execution.status];
+            }
 
             helpers.recordAgentExecution({
               sessionId,
@@ -908,7 +1059,7 @@ export const createAgentCommands = (options: {
             stdout.write(
               `${JSON.stringify(
                 {
-                  contractVersion: "1.1.0",
+                  contractVersion: "1.2.0",
                   plan,
                   execution,
                   resume: execution.resume,

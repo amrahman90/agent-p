@@ -2212,6 +2212,8 @@ describe("CLI hooks:session-start", () => {
           enabled: true,
           redactSensitive: true,
           maxPreviewChars: 2000,
+          sink: "memory",
+          filePath: ".agent-p/hooks/audit.jsonl",
         },
         platform: "neutral",
       },
@@ -2757,7 +2759,8 @@ describe("CLI agents:workflow", () => {
         };
       };
     };
-    expect(firstPayload.contractVersion).toBe("1.1.0");
+    // 1.2.0: adds the status "blocked", transitions and evidence.
+    expect(firstPayload.contractVersion).toBe("1.2.0");
     expect(firstPayload.execution.status).toBe("failed");
     expect(firstPayload.execution.resume.resumed).toBe(false);
     expect(firstPayload.execution.runtime.cache.enabled).toBe(true);
@@ -2786,7 +2789,7 @@ describe("CLI agents:workflow", () => {
       };
       resume: { resumed: boolean };
     };
-    expect(resumePayload.contractVersion).toBe("1.1.0");
+    expect(resumePayload.contractVersion).toBe("1.2.0");
     expect(resumePayload.execution.status).toBe("completed");
     expect(resumePayload.execution.resume.resumed).toBe(true);
     expect(resumePayload.execution.runtime.cache.hits).toBeGreaterThan(0);
@@ -2897,7 +2900,7 @@ describe("CLI agents:workflow", () => {
       };
     };
 
-    expect(payload.contractVersion).toBe("1.1.0");
+    expect(payload.contractVersion).toBe("1.2.0");
     expect(payload.execution.runtime.cache.enabled).toBe(false);
     expect(payload.execution.runtime.cache.hits).toBe(0);
     expect(payload.execution.runtime.cache.misses).toBeGreaterThan(0);

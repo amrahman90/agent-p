@@ -1,5 +1,7 @@
 import { Command } from "commander";
 
+import { loadConfig } from "../config/load-config.js";
+import { connectMemoryLayers } from "../core/memory-layers.js";
 import { bootstrapContainer } from "../core/bootstrap.js";
 import type { Container, Token } from "../core/container.js";
 import { TOKENS } from "../core/container.js";
@@ -16,10 +18,13 @@ import { createDebugCommands } from "./commands/debug.js";
 import { createHookCommands } from "./commands/hooks.js";
 import { createSkillsCommands } from "./commands/skills.js";
 import { createAgentCommands } from "./commands/agents.js";
+import { createApprovalCommands } from "./commands/approvals.js";
 
 export interface CliDependencies {
   readonly container?: Container;
   readonly stdout?: Pick<NodeJS.WriteStream, "write">;
+  /** Asks a person at the terminal; replaced in tests. */
+  readonly ask?: (question: string) => Promise<string>;
 }
 
 export const createCliProgram = (
@@ -46,7 +51,7 @@ export const createCliProgram = (
   program
     .name("agent-p")
     .description("Agentic workflow tool for software engineering tasks")
-    .version("0.0.1");
+    .version("0.1.0");
 
   const configCommands = createConfigCommands({ stdout });
   configCommands.register(program);
@@ -82,15 +87,26 @@ export const createCliProgram = (
   });
   agentCommands.register(program);
 
+  createApprovalCommands({
+    stdout,
+    ...(dependencies.ask !== undefined ? { ask: dependencies.ask } : {}),
+  }).register(program);
+
   return program;
 };
 
 export const runCli = async (
   argv: readonly string[] = process.argv,
 ): Promise<void> => {
-  const program = createCliProgram({
-    container: bootstrapContainer(),
-    stdout: process.stdout,
+  const container = bootstrapContainer();
+  const program = createCliProgram({ container, stdout: process.stdout });
+  program.hook("preAction", async (_program, action) => {
+    const usesMemory =
+      action.name().startsWith("agents:") ||
+      (action.name() === "memory" && action.parent?.name() === "debug");
+    if (usesMemory) {
+      await connectMemoryLayers(container, loadConfig().memory);
+    }
   });
   await program.parseAsync(argv as string[]);
 };
